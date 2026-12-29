@@ -1,0 +1,10 @@
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.per-file-ignores]
+# Las variables de entorno deben definirse antes de importar la aplicación.
+"tests/conftest.py" = ["E402"]
+# Puede abrirse con un Python viejo: debe explicarlo en vez de fallar.
+"iniciar.py" = ["UP036"]
