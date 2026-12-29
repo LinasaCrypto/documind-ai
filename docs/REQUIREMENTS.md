@@ -15,7 +15,7 @@
 
 | ID | Tipo | Requisito | Evidencia |
 |---|---|---|---|
-| RNF-001 | Seguridad | Contraseñas con scrypt y sal; el token de sesión se guarda como hash, en cookie HttpOnly y SameSite. Límite de intentos al entrar. | `tests/test_base.py` |
+| RNF-001 | Seguridad | Contraseñas con scrypt y sal; el token de sesión se guarda como hash, en cookie HttpOnly y SameSite. Límite de intentos al entrar. Cambiar la contraseña cierra las demás sesiones. | `tests/test_base.py` |
 | RNF-002 | Seguridad | Rechaza peticiones con sesión que vengan de otro origen y aplica una política CSP sin código en línea. | `tests/test_base.py` |
 | RNF-003 | Reproducibilidad | Migraciones SQL versionadas que se aplican solas al arrancar. | `tests/test_base.py` |
 | RNF-004 | Accesibilidad | Etiquetas en todos los campos, foco visible, mensajes anunciados, tablas y gráficos con texto. | Revisión manual parcial |

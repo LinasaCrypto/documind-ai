@@ -199,6 +199,7 @@ export const dinero = (centimos, moneda = "PEN") =>
 let vistas = {};
 let vistaInicial = "";
 let turno = 0;
+let sondeo = null;
 
 export const ir = (ruta) => {
   if (location.hash === `#/${ruta}`) return pintar();
@@ -210,6 +211,7 @@ const permitida = (v) => (v.publica || estado.usuario) && (!v.roles || v.roles.i
 
 async function pintar(mismaVista = false) {
   const mio = ++turno;
+  sondeo = null;
   const [clave, ...resto] = location.hash.replace(/^#\//, "").split("/");
   let nombre = clave in vistas && permitida(vistas[clave]) ? clave : null;
   if (!nombre && clave === "entrar") return pantallaAcceso();
@@ -229,11 +231,27 @@ async function pintar(mismaVista = false) {
   const lienzo = h("div", { clase: `vista vista-${nombre}` });
   lienzo.append = (...hijos) => Element.prototype.append.apply(lienzo, visibles(hijos));
   try {
-    await vista.mostrar(lienzo, ...resto.map(decodeURIComponent));
+    const partes = resto.map(decodeURIComponent);
+    const datos = await vista.mostrar(lienzo, ...partes);
+    if (vista.leer && mio === turno) sondeo = { leer: () => vista.leer(...partes), visto: JSON.stringify(datos) };
   } catch (error) {
     lienzo.replaceChildren(h("div", { clase: "vacio" }, h("p", { clase: "error", role: "alert" }, error.message), boton("Reintentar", () => pintar())));
   }
   if (mio === turno) contenido.replaceChildren(lienzo);
+}
+
+const ocupada = () => document.hidden || document.querySelector("dialog[open]")
+  || document.activeElement?.closest("#contenido input, #contenido textarea, #contenido select")
+  || [...document.querySelectorAll("#contenido textarea, #contenido .redactar input")].some((x) => x.value);
+
+/** Vuelve a pintar una vista con `leer` solo si sus datos cambiaron y nadie está escribiendo. */
+async function sondear() {
+  const actual = sondeo;
+  if (!actual || ocupada()) return;
+  try {
+    const nuevo = JSON.stringify(await actual.leer());
+    if (nuevo !== actual.visto && actual === sondeo && !ocupada()) await pintar(true);
+  } catch { /* Sin conexión por un momento: se intenta de nuevo en la próxima vuelta. */ }
 }
 
 function armazon() {
@@ -254,6 +272,13 @@ function armazon() {
 function verCuenta() {
   const { usuario, info } = estado;
   const caja = dialogo("Tu cuenta", h("p", {}, `${usuario.nombre} · ${usuario.correo}`), h("p", { clase: "suave" }, info.roles[usuario.rol]),
+    h("details", {}, h("summary", {}, "Cambiar mi contraseña"),
+      formulario({
+        campos: [{ nombre: "actual", etiqueta: "Contraseña actual", tipo: "password", required: true, autocomplete: "current-password" },
+          { nombre: "nueva", etiqueta: "Contraseña nueva", tipo: "password", required: true, minlength: 8, autocomplete: "new-password", ayuda: "Mínimo 8 caracteres. Se cerrará la sesión en tus otros equipos." }],
+        accion: "Cambiar contraseña", exito: "Contraseña cambiada.",
+        alEnviar: async (cuerpo) => { await api("/cuenta/clave", { cuerpo }); caja.close(); },
+      })),
     info.registro && usuario.rol !== info.rol_admin && h("details", {}, h("summary", {}, "Eliminar mi cuenta y mis datos"),
       formulario({
         campos: [{ nombre: "clave", etiqueta: "Escribe tu contraseña", tipo: "password", required: true, autocomplete: "current-password" }],
@@ -292,6 +317,12 @@ export const vistaCuentas = {
   async mostrar(c) {
     const { roles } = estado.info;
     const lista = await api("/usuarios");
+    const nuevaClave = (u) => {
+      const caja = dialogo(`Nueva contraseña para ${u.nombre}`, formulario({
+        campos: [{ nombre: "clave", etiqueta: "Contraseña nueva", tipo: "password", required: true, minlength: 8, autocomplete: "new-password", ayuda: "Entrégasela en persona y pídele que la cambie al entrar." }],
+        alEnviar: async (cuerpo) => { await api(`/usuarios/${u.id}/clave`, { metodo: "PUT", cuerpo }); caja.close(); recargar(); }, exito: "Contraseña cambiada.",
+      }));
+    };
     const cambiar = (u, cuerpo) => api(`/usuarios/${u.id}`, { metodo: "PATCH", cuerpo }).then(recargar);
     c.append(h("div", { clase: "titulo" }, h("h1", {}, "Cuentas"), h("button", { type: "button", onclick: () => {
       const caja = dialogo("Nueva cuenta", formulario({
@@ -303,7 +334,9 @@ export const vistaCuentas = {
     } }, "Nueva cuenta")),
     tabla([["Nombre", (u) => u.nombre], ["Correo", (u) => u.correo], ["Rol", (u) => roles[u.rol]],
       ["Estado", (u) => insignia(u.activo ? "Activa" : "Desactivada", u.activo ? "bien" : "")],
-      ["", (u) => u.id !== estado.usuario.id && boton(u.activo ? "Desactivar" : "Activar", () => cambiar(u, { activo: !u.activo }))]], lista));
+      ["", (u) => u.id !== estado.usuario.id && h("div", { clase: "acciones" },
+        !estado.info.registro && h("button", { type: "button", clase: "secundario", onclick: () => nuevaClave(u) }, "Nueva contraseña"),
+        boton(u.activo ? "Desactivar" : "Activar", () => cambiar(u, { activo: !u.activo })))]], lista));
     const registro = await api("/auditoria");
     c.append(h("h2", {}, "Registro de actividad"), tabla([["Fecha", (a) => momento(a.fecha)], ["Quién", (a) => a.usuario],
       ["Acción", (a) => a.accion.replaceAll("_", " ")], ["Detalle", (a) => a.detalle]], registro));
@@ -321,6 +354,7 @@ export async function iniciar(definicion, inicial) {
     return;
   }
   addEventListener("hashchange", () => pintar());
+  setInterval(sondear, 8000);
   // Red de seguridad: ningún fallo queda en silencio.
   addEventListener("unhandledrejection", (e) => avisar(e.reason?.message ?? "Algo falló.", "mal"));
   await pintar();

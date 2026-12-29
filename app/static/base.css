@@ -77,3 +77,4 @@ dialog > header { display: flex; justify-content: space-between; align-items: ce
 .acceso { max-width: 25rem; margin: 0 auto; padding: 8vh 1rem 3rem; } .acceso > * + * { margin-top: .9rem; } .acceso > h1 + p { margin-top: .2rem; }
 .demo { border-top: 1px solid var(--borde); padding-top: 1rem; display: grid; gap: .5rem; } .demo p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+dialog details > .formulario { margin-top: 0.75rem; }

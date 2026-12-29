@@ -1,8 +1,9 @@
 """Cuentas, sesiones y arranque."""
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app import bd, config, proyecto, servidor
+from app import bd, config, cuentas, proyecto, servidor
 from app.main import app
 from app.seguridad import COOKIE
 
@@ -87,3 +88,47 @@ def test_cabeceras_de_seguridad(anonimo):
     assert respuesta.status_code == 200
     assert "default-src 'self'" in respuesta.headers["content-security-policy"]
     assert respuesta.headers["x-content-type-options"] == "nosniff"
+
+
+def test_cambiar_la_clave_propia_cierra_las_otras_sesiones(como, anonimo):
+    cliente = como(ADMIN)
+    acceso = {"correo": f"{ADMIN}@prueba.pe", "clave": "clave-de-prueba"}
+    assert anonimo.post("/api/entrar", json=acceso).status_code == 200
+    nueva = {"actual": "clave-de-prueba", "nueva": "otra-clave-larga"}
+    assert cliente.post("/api/cuenta/clave", json=nueva | {"actual": "no-es-esta"}).status_code == 403
+    assert cliente.post("/api/cuenta/clave", json=nueva | {"nueva": "corta"}).status_code == 422
+    assert cliente.post("/api/cuenta/clave", json=nueva).status_code == 204
+    assert cliente.get("/api/usuarios").status_code == 200
+    assert anonimo.get("/api/usuarios").status_code == 401
+    assert anonimo.post("/api/entrar", json=acceso).status_code == 401
+    assert anonimo.post("/api/entrar", json=acceso | {"clave": "otra-clave-larga"}).status_code == 200
+
+
+def test_la_administracion_restablece_claves_solo_si_crea_las_cuentas(como):
+    admin, otra = como(ADMIN), como(ADMIN, "otra@prueba.pe")
+    ruta = f"/api/usuarios/{otra.usuario_id}/clave"
+    if proyecto.ROL_REGISTRO:
+        assert admin.put(ruta, json={"clave": "clave-nueva"}).status_code == 403
+        return
+    assert admin.put(ruta, json={"clave": "clave-nueva"}).status_code == 204
+    assert otra.get("/api/usuarios").status_code == 401
+    assert otra.post("/api/entrar", json={"correo": "otra@prueba.pe", "clave": "clave-nueva"}).status_code == 200
+    assert admin.put("/api/usuarios/999/clave", json={"clave": "clave-nueva"}).status_code == 404
+    assert admin.put(f"/api/usuarios/{admin.usuario_id}/clave", json={"clave": "clave-nueva"}).status_code == 409
+
+
+def test_clave_olvidada_desde_la_terminal(como, anonimo, monkeypatch):
+    como(ADMIN)
+    monkeypatch.setattr("getpass.getpass", lambda _: "clave-de-rescate")
+    monkeypatch.setattr("sys.argv", ["cuentas", "--clave", "nadie@prueba.pe"])
+    with pytest.raises(SystemExit):
+        cuentas.principal()
+    monkeypatch.setattr("sys.argv", ["cuentas", "--clave", f"{ADMIN}@prueba.pe"])
+    cuentas.principal()
+    datos = {"correo": f"{ADMIN}@prueba.pe", "clave": "clave-de-rescate"}
+    assert anonimo.post("/api/entrar", json=datos).status_code == 200
+
+
+def test_un_numero_fuera_de_rango_no_rompe_el_servidor(como):
+    respuesta = como(ADMIN).patch(f"/api/usuarios/{2**70}", json={"activo": False})
+    assert respuesta.status_code == 422 and "fuera de rango" in respuesta.json()["detail"]

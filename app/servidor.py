@@ -1,6 +1,7 @@
 """Partes del servidor que no dependen de lo que hace la aplicación."""
 
 import logging
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -61,7 +62,7 @@ def crear_app(*rutas, al_iniciar=None, imagenes_de: str = "") -> FastAPI:
         else:
             yield
 
-    app = FastAPI(title=proyecto.NOMBRE, description=proyecto.LEMA, version="1.0.0", lifespan=ciclo)
+    app = FastAPI(title=proyecto.NOMBRE, description=proyecto.LEMA, version="1.1.0", lifespan=ciclo)
     app.mount("/static", StaticFiles(directory=ESTATICOS), name="static")
 
     @app.middleware("http")
@@ -100,6 +101,18 @@ def crear_app(*rutas, al_iniciar=None, imagenes_de: str = "") -> FastAPI:
             motivo = MENSAJES.get(primero["type"], "no es válido")
             detalle = f"El campo «{campo.replace('_', ' ')}» {motivo}."
         return JSONResponse({"detail": detalle}, status_code=422)
+
+    @app.exception_handler(OverflowError)
+    def fuera_de_rango(_: Request, error: OverflowError) -> JSONResponse:
+        # Un número que no cabe en SQLite o una fecha imposible son errores de quien llama, no del servidor.
+        return JSONResponse({"detail": "Hay un número o una fecha fuera de rango."}, status_code=422)
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    def dato_en_conflicto(_: Request, error: sqlite3.IntegrityError) -> JSONResponse:
+        # Última barrera: la base rechazó el cambio y la transacción ya se deshizo.
+        registro.warning("La base rechazó un cambio: %s", error)
+        detalle = "El cambio choca con otro dato o usa algo que ya no existe. Actualiza la página."
+        return JSONResponse({"detail": detalle}, status_code=409)
 
     @app.exception_handler(Exception)
     def inesperado(_: Request, error: Exception) -> JSONResponse:

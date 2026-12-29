@@ -19,6 +19,7 @@ from app.seguridad import (
     con_rol,
     entrar,
     ip,
+    limite_acceso,
     salir,
 )
 
@@ -52,6 +53,15 @@ class CambioCuenta(BaseModel):
     activo: bool | None = None
 
 
+class ClavePropia(BaseModel):
+    actual: str = Field(max_length=128)
+    nueva: Clave
+
+
+class ClaveNueva(BaseModel):
+    clave: Clave
+
+
 class Baja(BaseModel):
     clave: str = Field(max_length=128)
 
@@ -74,6 +84,12 @@ def crear_usuario(con, nombre: str, correo: str, clave: str, rol: str) -> int:
         rol=rol,
         creado=bd.ahora(),
     )
+
+
+def poner_clave(con, usuario_id: int, clave: str) -> None:
+    """Cambia la contraseña y cierra todas las sesiones de esa cuenta."""
+    bd.actualizar(con, "usuarios", usuario_id, clave_hash=cifrar_clave(clave))
+    con.execute("DELETE FROM sesiones WHERE usuario_id = ?", (usuario_id,))
 
 
 @rutas.get("/sesion")
@@ -116,6 +132,20 @@ def registrarse(datos: Registro, request: Request, respuesta: Response, con: bd.
     return publico(bd.fila(con, "SELECT * FROM usuarios WHERE id = ?", nuevo))
 
 
+@rutas.post("/cuenta/clave", status_code=204)
+def cambiar_clave(datos: ClavePropia, usuario: Usuario, respuesta: Response, con: bd.BD) -> None:
+    """Cambia la contraseña propia. Las sesiones abiertas en otros equipos se cierran."""
+    llave = f"clave|{usuario['id']}"
+    limite_acceso.registrar(llave)
+    guardada = bd.fila(con, "SELECT clave_hash FROM usuarios WHERE id = ?", usuario["id"])
+    if not clave_correcta(datos.actual, guardada["clave_hash"]):
+        raise Fallo("La contraseña actual no es correcta.", 403)
+    limite_acceso.olvidar(llave)
+    poner_clave(con, usuario["id"], datos.nueva)
+    abrir_sesion(con, respuesta, usuario["id"])
+    bd.auditar(con, usuario["id"], "cambiar_clave", f"cuenta {usuario['id']}")
+
+
 @rutas.post("/cuenta/eliminar", status_code=204)
 def eliminar_cuenta(datos: Baja, usuario: Usuario, respuesta: Response, con: bd.BD) -> None:
     """Borra la cuenta propia y, en cascada, sus datos."""
@@ -156,6 +186,20 @@ def cambiar_cuenta(usuario_id: int, datos: CambioCuenta, admin: Admin, con: bd.B
     return {"id": usuario_id}
 
 
+@rutas.put("/usuarios/{usuario_id}/clave", status_code=204)
+def restablecer_clave(usuario_id: int, datos: ClaveNueva, admin: Admin, con: bd.BD) -> None:
+    """Para quien olvidó su contraseña. Solo donde la administración crea las cuentas."""
+    if proyecto.ROL_REGISTRO:
+        # Aquí cada persona abre su cuenta: la administración no debe poder entrar en ella.
+        raise Fallo("En esta aplicación cada persona cuida su propia contraseña.", 403)
+    if usuario_id == admin["id"]:
+        raise Fallo("Cambia tu propia contraseña desde «Tu cuenta».", 409)
+    if not bd.fila(con, "SELECT 1 FROM usuarios WHERE id = ?", usuario_id):
+        raise no_existe("La cuenta")
+    poner_clave(con, usuario_id, datos.clave)
+    bd.auditar(con, admin["id"], "restablecer_clave", f"cuenta {usuario_id}")
+
+
 @rutas.get("/auditoria")
 def ver_auditoria(_: Admin, con: bd.BD) -> list[dict]:
     return bd.filas(
@@ -167,7 +211,11 @@ def ver_auditoria(_: Admin, con: bd.BD) -> list[dict]:
 
 
 def principal() -> None:
-    """Crea la primera cuenta: python -m app.cuentas "Nombre" correo@ejemplo.com"""
+    """Uso, en la carpeta del proyecto:
+
+    python -m app.cuentas "Nombre" correo@ejemplo.com     crea una cuenta de administración
+    python -m app.cuentas --clave correo@ejemplo.com      cambia la contraseña de una cuenta
+    """
     from getpass import getpass
 
     if len(sys.argv) != 3:
@@ -178,10 +226,16 @@ def principal() -> None:
     bd.migrar()
     try:
         with bd.transaccion() as con:
-            crear_usuario(con, sys.argv[1], sys.argv[2], clave, proyecto.ROL_ADMIN)
+            if sys.argv[1] == "--clave":
+                cuenta = bd.fila(con, "SELECT id FROM usuarios WHERE correo = ?", sys.argv[2])
+                if not cuenta:
+                    raise no_existe("La cuenta")
+                poner_clave(con, cuenta["id"], clave)
+            else:
+                crear_usuario(con, sys.argv[1], sys.argv[2], clave, proyecto.ROL_ADMIN)
     except Fallo as error:
         raise SystemExit(str(error)) from error
-    print("Cuenta creada.")
+    print("Contraseña cambiada." if sys.argv[1] == "--clave" else "Cuenta creada.")
 
 
 if __name__ == "__main__":

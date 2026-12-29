@@ -1,5 +1,7 @@
 # DocuMind
 
+[![Pruebas](https://github.com/LinasaCrypto/documind-ai/actions/workflows/pruebas.yml/badge.svg)](https://github.com/LinasaCrypto/documind-ai/actions/workflows/pruebas.yml)
+
 Sube un PDF y pregúntale. Cada afirmación llega con la frase y la página de donde sale, y el servidor comprueba que esa frase exista de verdad en el documento.
 
 ![Búsqueda sin IA: pasajes con su página](docs/captura.png)
@@ -80,6 +82,8 @@ Abre <http://localhost:8000>. Con `DATOS_DEMO=1` se crean estas cuentas ficticia
 | Administración | `admin@demo.pe` | `demo-1234` |
 
 Para un uso real, deja `DATOS_DEMO` vacío, borra la carpeta `datos/` y crea tu cuenta con `python -m app.cuentas "Tu nombre" tu@correo.com`, usando el Python de `.venv`.
+
+La contraseña se cambia pulsando tu nombre, arriba a la derecha. Si la olvidaste, cierra la aplicación y ejecuta `python -m app.cuentas --clave tu@correo.com`. Si usas el menú de inicio, agrega antes `RUTA_BD=datos/mis-datos.db` a tu archivo `.env`.
 
 ### Activar la IA
 

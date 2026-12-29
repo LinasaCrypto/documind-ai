@@ -2,12 +2,12 @@
 
 ## Último resultado
 
-Ejecutadas el 26 de diciembre de 2026 con Python 3.13 en Linux:
+Ejecutadas el 29 de diciembre de 2026 con Python 3.13 en Linux:
 
 ```
 ruff check .           →  All checks passed!
 ruff format --check .  →  sin cambios
-pytest                 →  44 passed
+pytest                 →  48 passed
 ```
 
 ## Windows y Mac
@@ -27,6 +27,8 @@ pytest                 →  44 passed
 - Cuentas, sesiones, permisos, límite de intentos y arranque con datos de demostración.
 
 Además se recorrieron todas las pantallas en Chrome, a 1280 y 390 px de ancho, sin errores de consola ni desplazamiento horizontal, y se completó el recorrido principal con clics reales.
+
+En la versión 1.1.0 se recorrieron de nuevo todas las pestañas con cada rol en Chrome, a 1280 y 390 px, y se enviaron a todas las rutas identificadores inexistentes, números enormes y fechas límite: ninguna respondió con un error 500. Las pruebas en Wine y del iniciador de Mac son de la versión 1.0.0.
 
 ## Qué no se probó
 
